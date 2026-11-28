@@ -30,3 +30,15 @@ pyenv and rbenv use the same technique.
 - macOS 14 or newer
 - [Claude Code](https://code.claude.com) installed
 
+## Development
+
+Needs Xcode 16 or newer.
+
+```sh
+scripts/build.sh              # Debug build: build/Debug/ClaudeSwitch.app
+scripts/build.sh Release      # Release build
+bash scripts/test-shim.sh     # tests for the shim and the CLI
+```
+
+The app's version is the one line in `VERSION`.
+
