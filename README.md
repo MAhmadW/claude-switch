@@ -1,0 +1,32 @@
+# Claude Switch
+
+A macOS menu bar app and bundled command-line tool for switching between
+Claude Code accounts.
+
+## How it works
+
+Claude Code keeps a separate login for each config directory. Claude Switch
+gives every account its own directory and puts a small `claude` wrapper, a
+"shim", first on your `PATH`. The shim points Claude Code at the active
+account's directory and then runs the real `claude`.
+
+Claude Switch never reads or stores credentials. Claude Code keeps handling
+login, token refresh and the Keychain for each account.
+
+### The sly shim
+
+A shim is a small program that stands in front of another program and shares
+its name. When you type a command, your shell searches the directories listed
+in `PATH` from left to right and runs the first match. Claude Switch installs
+a short shell script called `claude` in `~/.claude-profiles/bin` and places
+that directory at the front of `PATH`, so the script is found before the real
+Claude Code binary.
+
+The real binary is never moved, renamed or modified. Version managers such as
+pyenv and rbenv use the same technique.
+
+## Requirements
+
+- macOS 14 or newer
+- [Claude Code](https://code.claude.com) installed
+
