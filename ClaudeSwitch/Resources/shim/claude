@@ -1,0 +1,110 @@
+#!/bin/sh
+# claude-switch shim v1
+# Installed by Claude Switch, which overwrites this file on repair.
+#
+# Picks the Claude Code account for this run, then hands over to the real
+# `claude`. First match wins:
+#   1. CLAUDE_CONFIG_DIR already set   -> left untouched
+#   2. CLAUDE_SWITCH_PROFILE=<name>    -> that profile, for this shell only
+#   3. ~/.claude-switch/active         -> the profile chosen in the app or CLI
+#   4. none of the above               -> the default ~/.claude login
+
+set -f
+
+root=${CLAUDE_SWITCH_HOME:-$HOME/.claude-switch}
+root=${root%/}
+
+warn() { printf 'claude-switch: %s\n' "$*" >&2; }
+
+# Letters, digits, dot, underscore, hyphen. Starts with a letter or digit.
+# At most 32 characters. "default" is reserved for the stock ~/.claude login.
+valid_name() {
+  case $1 in
+    ''|default|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;;
+  esac
+  [ ${#1} -le 32 ]
+}
+
+# --- 1. Which profile? -------------------------------------------------------
+
+profile=default
+source=default
+if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then
+  # The caller chose the directory. Keep CLAUDE_SWITCH_PROFILE only if it
+  # still describes that directory, so the variable is never misleading.
+  source=env:CLAUDE_CONFIG_DIR
+  profile=${CLAUDE_SWITCH_PROFILE:-}
+  if [ -z "$profile" ] || [ "$CLAUDE_CONFIG_DIR" != "$root/profiles/$profile" ]; then
+    unset CLAUDE_SWITCH_PROFILE
+    profile=-
+  fi
+else
+  if [ -n "${CLAUDE_SWITCH_PROFILE:-}" ]; then
+    profile=$CLAUDE_SWITCH_PROFILE
+    source=env:CLAUDE_SWITCH_PROFILE
+  elif [ -r "$root/active" ]; then
+    IFS= read -r profile < "$root/active" || :
+    profile=$(printf '%s' "$profile" | tr -d '[:space:]')
+    source=active-file
+  fi
+
+  if [ -z "$profile" ] || [ "$profile" = default ]; then
+    profile=default
+  elif ! valid_name "$profile"; then
+    warn "invalid profile name \"$profile\" ($source); using the default account"
+    profile=default
+  elif [ -d "$root/profiles/$profile" ]; then
+    # Claude Code names its Keychain entry after this exact string, so it is
+    # always built the same way: absolute, no trailing slash, no tilde.
+    CLAUDE_CONFIG_DIR=$root/profiles/$profile
+    export CLAUDE_CONFIG_DIR
+  else
+    warn "profile \"$profile\" ($source) has no directory at $root/profiles/$profile; using the default account"
+    profile=default
+  fi
+
+  # Pin the decision. Everything this session starts inherits the variable, so
+  # a `claude` launched from inside it stays on the same account even if the
+  # active profile changes in the meantime.
+  CLAUDE_SWITCH_PROFILE=$profile
+  export CLAUDE_SWITCH_PROFILE
+fi
+
+# --- 2. Where is the real claude? --------------------------------------------
+# The first executable `claude` on PATH that is neither this file nor a copy
+# of it. Looked up on every run instead of remembered, because Claude Code's
+# updater moves the binary to a new versioned path.
+
+self=$0
+real=
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+  [ -n "$dir" ] || dir=.
+  candidate=$dir/claude
+  [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+  [ "$candidate" -ef "$self" ] && continue
+  head -c 256 "$candidate" 2>/dev/null | grep -q 'claude-switch shim' && continue
+  real=$candidate
+  break
+done
+IFS=$old_ifs
+
+if [ -z "$real" ] && [ -x "$HOME/.local/bin/claude" ] && ! [ "$HOME/.local/bin/claude" -ef "$self" ]; then
+  real=$HOME/.local/bin/claude
+fi
+if [ -z "$real" ]; then
+  warn "could not find the real claude on PATH. Is Claude Code installed?"
+  exit 127
+fi
+
+# --- 3. Hand over ------------------------------------------------------------
+
+if [ -n "${CLAUDE_SWITCH_DEBUG:-}" ]; then
+  warn "profile=$profile source=$source CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR-<unset>} real=$real"
+fi
+
+# exec replaces this script with the real program. It is the same process from
+# here on, so exit codes, signals and the terminal behave as if the shim were
+# not there.
+exec "$real" "$@"

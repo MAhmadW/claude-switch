@@ -18,7 +18,7 @@ login, token refresh and the Keychain for each account.
 A shim is a small program that stands in front of another program and shares
 its name. When you type a command, your shell searches the directories listed
 in `PATH` from left to right and runs the first match. Claude Switch installs
-a short shell script called `claude` in `~/.claude-profiles/bin` and places
+a short shell script called `claude` in `~/.claude-switch/bin` and places
 that directory at the front of `PATH`, so the script is found before the real
 Claude Code binary.
 
