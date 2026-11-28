@@ -1,0 +1,264 @@
+#!/bin/sh
+# claude-switch cli v1
+# Installed by Claude Switch next to the `claude` shim. Chooses which Claude
+# Code account the shim uses. Works whether or not the menu bar app is running.
+
+root=${CLAUDE_SWITCH_HOME:-$HOME/.claude-switch}
+root=${root%/}
+marker='claude-switch shim'
+
+usage() {
+  cat <<'USAGE'
+usage: claude-switch <command>
+
+  list                 show profiles; * marks the active one
+  current              print the profile `claude` uses in this shell
+  use <name|default>   make a profile active for new sessions
+  add <name>           create a profile and log in to it
+  login <name>         log in to an existing profile
+  logout <name>        log out of a profile
+  remove <name>        log out of a profile and delete its folder
+  doctor               check the installation
+  help                 show this text
+
+For one shell only:  CLAUDE_SWITCH_PROFILE=<name> claude
+Profiles live in:    ~/.claude-switch/profiles/<name>
+USAGE
+}
+
+die() { printf 'claude-switch: %s\n' "$*" >&2; exit 1; }
+
+# --- Helpers -----------------------------------------------------------------
+
+# Same rule as the shim: letters, digits, dot, underscore, hyphen. Starts with
+# a letter or digit. At most 32 characters. "default" is reserved.
+valid_name() {
+  case $1 in
+    ''|default|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;;
+  esac
+  [ ${#1} -le 32 ]
+}
+
+# The profile named in the active file, or "default".
+active_name() {
+  name=
+  if [ -r "$root/active" ]; then
+    IFS= read -r name < "$root/active" || :
+    name=$(printf '%s' "$name" | tr -d '[:space:]')
+  fi
+  printf '%s\n' "${name:-default}"
+}
+
+# The profile `claude` would use in this shell, by the shim's own rules.
+current_name() {
+  if [ -n "${CLAUDE_CONFIG_DIR+set}" ]; then
+    name=${CLAUDE_CONFIG_DIR#"$root/profiles/"}
+    if [ "$name" != "$CLAUDE_CONFIG_DIR" ] && valid_name "$name"; then
+      printf '%s\n' "$name"
+    else
+      printf 'custom:%s\n' "$CLAUDE_CONFIG_DIR"
+    fi
+    return 0
+  fi
+  if [ -n "${CLAUDE_SWITCH_PROFILE:-}" ]; then
+    name=$CLAUDE_SWITCH_PROFILE
+  else
+    name=$(active_name)
+  fi
+  if [ "$name" != default ] && { ! valid_name "$name" || [ ! -d "$root/profiles/$name" ]; }; then
+    name=default
+  fi
+  printf '%s\n' "$name"
+}
+
+# One valid profile name per line.
+profile_names() {
+  for dir in "$root"/profiles/*/; do
+    [ -d "$dir" ] || continue
+    name=${dir%/}
+    name=${name##*/}
+    if valid_name "$name"; then printf '%s\n' "$name"; fi
+  done
+}
+
+# The account email recorded in a profile's config file, if any. This is what
+# Claude Code last wrote there, not a live login check.
+email_of() {
+  if [ "$1" = default ]; then
+    file=$HOME/.claude.json
+  else
+    file=$root/profiles/$1/.claude.json
+  fi
+  [ -r "$file" ] || return 0
+  sed -n 's/.*"emailAddress"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file" | head -n 1
+}
+
+# Stops unless $1 is an existing named profile.
+require_profile() {
+  [ "$1" != default ] || die "\"default\" is your normal Claude Code login; use \`claude auth\` for it"
+  valid_name "$1" || die "invalid profile name \"$1\" (letters, digits, . _ -; up to 32 characters)"
+  [ -d "$root/profiles/$1" ] || die "no profile \"$1\" (see: claude-switch list)"
+}
+
+# Replaces the active file in one step, so a `claude` starting at the same
+# moment never reads a half-written name.
+write_active() {
+  mkdir -p "$root" || die "cannot create $root"
+  tmp=$root/.active.$$
+  if printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$root/active"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  die "cannot write $root/active"
+}
+
+# exec_claude_as <profile> <claude arguments>
+# Becomes `claude`, running as that profile. Both variables are set so the
+# shim leaves the choice alone and the session is labelled with the profile.
+exec_claude_as() {
+  CLAUDE_CONFIG_DIR=$root/profiles/$1
+  CLAUDE_SWITCH_PROFILE=$1
+  export CLAUDE_CONFIG_DIR CLAUDE_SWITCH_PROFILE
+  shift
+  exec claude "$@"
+}
+
+# The first `claude` on PATH that is not the shim, as the shim would find it.
+# Call it inside $( ) only: it changes IFS and globbing.
+find_real() {
+  IFS=:
+  set -f
+  for dir in $PATH; do
+    [ -n "$dir" ] || dir=.
+    candidate=$dir/claude
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    head -c 256 "$candidate" 2>/dev/null | grep -q "$marker" && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  if [ -x "$HOME/.local/bin/claude" ] && ! head -c 256 "$HOME/.local/bin/claude" 2>/dev/null | grep -q "$marker"; then
+    printf '%s\n' "$HOME/.local/bin/claude"
+    return 0
+  fi
+  return 1
+}
+
+# --- Commands ----------------------------------------------------------------
+
+cmd_list() {
+  active=$(active_name)
+  for profile in default $(profile_names); do
+    if [ "$profile" = "$active" ]; then mark='*'; else mark=' '; fi
+    email=$(email_of "$profile")
+    printf '%s %-24s %s\n' "$mark" "$profile" "${email:-(not logged in)}"
+  done
+  here=$(current_name)
+  [ "$here" = "$active" ] || printf '\nthis shell uses: %s\n' "$here"
+}
+
+cmd_use() {
+  [ $# -eq 1 ] || die "usage: claude-switch use <name|default>"
+  if [ "$1" != default ]; then
+    valid_name "$1" || die "invalid profile name \"$1\""
+    [ -d "$root/profiles/$1" ] || die "no profile \"$1\" (create it with: claude-switch add $1)"
+  fi
+  write_active "$1"
+  printf 'active: %s\n' "$1"
+  here=$(current_name)
+  [ "$here" = "$1" ] || printf 'this shell stays on %s; new terminals use %s\n' "$here" "$1"
+}
+
+cmd_add() {
+  [ $# -eq 1 ] || die "usage: claude-switch add <name>"
+  [ "$1" != default ] || die "\"default\" is reserved for your normal Claude Code login"
+  valid_name "$1" || die "invalid profile name \"$1\" (letters, digits, . _ -; up to 32 characters)"
+  [ ! -e "$root/profiles/$1" ] || die "profile \"$1\" already exists"
+  mkdir -p "$root/profiles/$1" || die "cannot create $root/profiles/$1"
+  printf 'created profile "%s"; starting login\n' "$1"
+  exec_claude_as "$1" auth login
+}
+
+cmd_login() {
+  [ $# -eq 1 ] || die "usage: claude-switch login <name>"
+  require_profile "$1"
+  exec_claude_as "$1" auth login
+}
+
+cmd_logout() {
+  [ $# -eq 1 ] || die "usage: claude-switch logout <name>"
+  require_profile "$1"
+  exec_claude_as "$1" auth logout
+}
+
+cmd_remove() {
+  [ $# -eq 1 ] || die "usage: claude-switch remove <name>"
+  require_profile "$1"
+  printf 'Log out of "%s" and delete %s? [y/N] ' "$1" "$root/profiles/$1"
+  read -r answer || answer=
+  case $answer in
+    y|Y|yes|YES) ;;
+    *) echo "kept"; return 1 ;;
+  esac
+  # Logging out first lets Claude Code delete its own Keychain entry.
+  ( exec_claude_as "$1" auth logout ) ||
+    printf 'claude-switch: logout failed; deleting the folder anyway\n' >&2
+  rm -rf "${root:?}/profiles/${1:?}"
+  [ "$(active_name)" != "$1" ] || write_active default
+  printf 'removed profile "%s"\n' "$1"
+}
+
+cmd_doctor() {
+  problems=0
+  ok()  { printf 'ok  %s\n' "$*"; }
+  bad() { printf 'x   %s\n' "$*"; problems=1; }
+
+  first=$(command -v claude 2>/dev/null || :)
+  if [ -z "$first" ]; then
+    bad "claude is not on PATH"
+  elif head -c 256 "$first" 2>/dev/null | grep -q "$marker"; then
+    ok "claude resolves to the shim ($first)"
+  else
+    bad "claude resolves to $first, not the shim; open a new terminal or check PATH order"
+  fi
+
+  if [ -x "$root/bin/claude" ]; then
+    ok "shim installed ($root/bin/claude)"
+  else
+    bad "no shim at $root/bin/claude; install it from the Claude Switch app"
+  fi
+
+  # Matches both spellings of the folder: "$HOME/.claude-switch/bin" and the
+  # same path written out in full.
+  if grep -F -q "${root#"$HOME"}/bin" "$HOME/.zshrc" 2>/dev/null; then
+    ok "~/.zshrc puts the shim on PATH"
+  else
+    bad "~/.zshrc does not put $root/bin on PATH"
+  fi
+
+  if real=$(find_real); then
+    ok "Claude Code found ($real, $("$real" --version 2>/dev/null | head -n 1))"
+  else
+    bad "Claude Code itself was not found on PATH"
+  fi
+
+  printf '\nactive profile: %s\nthis shell:     %s\nfolder:         %s\n' \
+    "$(active_name)" "$(current_name)" "$root"
+  return $problems
+}
+
+# --- Dispatch ----------------------------------------------------------------
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+  list|ls)        cmd_list ;;
+  current)        current_name ;;
+  use)            cmd_use "$@" ;;
+  add)            cmd_add "$@" ;;
+  login)          cmd_login "$@" ;;
+  logout)         cmd_logout "$@" ;;
+  remove|rm)      cmd_remove "$@" ;;
+  doctor)         cmd_doctor ;;
+  help|-h|--help) usage ;;
+  *)              usage >&2; exit 2 ;;
+esac

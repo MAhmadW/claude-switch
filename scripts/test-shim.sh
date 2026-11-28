@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests for the `claude` shim.
+# Tests for the `claude` shim and the `claude-switch` CLI.
 #
 # A fake `claude` stands in for the real binary. It prints the
 # CLAUDE_CONFIG_DIR, the CLAUDE_SWITCH_PROFILE and the arguments it received,
-# so each test can see what the shim decided. Everything runs in a temp
+# so each test can see what the scripts decided. Everything runs in a temp
 # directory: nothing under your real HOME is read or written.
 set -u
 
@@ -37,8 +37,11 @@ printf 'ARGS=%s\n' "$*"
 exit "${FAKE_EXIT:-0}"
 EOF
 chmod +x "$T/realbin/claude"
-cp "$src/claude" "$root/bin/claude"
-chmod +x "$root/bin/claude"
+cp "$src/claude" "$src/claude-switch" "$root/bin/"
+chmod +x "$root/bin/claude" "$root/bin/claude-switch"
+
+# The work profile looks logged in; personal and default do not.
+printf '{\n  "oauthAccount": {\n    "emailAddress": "work@example.com"\n  }\n}\n' > "$root/profiles/work/.claude.json"
 
 export CLAUDE_SWITCH_HOME=$root
 export HOME=$T/home
@@ -128,6 +131,59 @@ rm "$HOME/.local/bin/claude"
 run claude >/dev/null 2>&1
 check "exits 127 when there is no real binary" 127 "$?"
 TEST_PATH=$default_path
+
+exists() { if [ -d "$1" ]; then echo yes; else echo no; fi; }
+
+echo "# cli: use and current"
+run claude-switch use personal >/dev/null 2>&1
+check "use writes the active file"                      personal    "$(cat "$active")"
+check "current reads the active file"                   personal    "$(run claude-switch current)"
+check "current follows CLAUDE_SWITCH_PROFILE"           work        "$(run CLAUDE_SWITCH_PROFILE=work claude-switch current)"
+check "current maps a profile's config dir to its name" work        "$(run CLAUDE_CONFIG_DIR="$root/profiles/work" claude-switch current)"
+check "current reports any other config dir as custom"  "custom:/x" "$(run CLAUDE_CONFIG_DIR=/x claude-switch current)"
+check "current falls back to default for a missing profile" default "$(run CLAUDE_SWITCH_PROFILE=nope claude-switch current)"
+run claude-switch use nope >/dev/null 2>&1
+check "use rejects a profile that does not exist"       1           "$?"
+check "a rejected use leaves the active file alone"     personal    "$(cat "$active")"
+run claude-switch use ../x >/dev/null 2>&1
+check "use rejects an invalid name"                     1           "$?"
+contains "use says when this shell stays pinned" \
+  "$(run CLAUDE_SWITCH_PROFILE=work claude-switch use default)" "this shell stays on work"
+check "use default"                                     default     "$(cat "$active")"
+
+echo "# cli: list"
+list=$(run claude-switch list)
+contains "list marks the active profile" "$list" "* default"
+contains "list shows the account email"  "$list" "work@example.com"
+contains "list shows profiles that are not logged in" \
+  "$(printf '%s\n' "$list" | grep personal)" "(not logged in)"
+
+echo "# cli: add, login, logout, remove"
+out=$(run claude-switch add newprof 2>/dev/null)
+check    "add creates the profile folder"          yes    "$(exists "$root/profiles/newprof")"
+contains "add starts login in that folder"         "$out" "CFG=$root/profiles/newprof"
+contains "add labels the session with the profile" "$out" "PROFILE=newprof"
+contains "add runs claude auth login"              "$out" "ARGS=auth login"
+run claude-switch add newprof >/dev/null 2>&1
+check "add rejects an existing profile"            1      "$?"
+run claude-switch add default >/dev/null 2>&1
+check "add rejects the name default"               1      "$?"
+run claude-switch logout default >/dev/null 2>&1
+check "logout refuses the default account"         1      "$?"
+contains "logout runs in the profile's folder" \
+  "$(run claude-switch logout work 2>/dev/null)" "CFG=$root/profiles/work"
+echo n | run claude-switch remove newprof >/dev/null 2>&1
+check "remove keeps the folder unless confirmed"   yes    "$(exists "$root/profiles/newprof")"
+run claude-switch use newprof >/dev/null 2>&1
+out=$(echo y | run claude-switch remove newprof 2>&1)
+contains "remove logs the profile out first"       "$out" "ARGS=auth logout"
+check    "remove deletes the folder"               no     "$(exists "$root/profiles/newprof")"
+check    "removing the active profile makes default active" default "$(cat "$active")"
+
+echo "# cli: doctor and usage"
+contains "doctor sees the shim first on PATH" "$(run claude-switch doctor 2>&1)" "claude resolves to the shim"
+run claude-switch bogus >/dev/null 2>&1
+check "an unknown command exits 2" 2 "$?"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
