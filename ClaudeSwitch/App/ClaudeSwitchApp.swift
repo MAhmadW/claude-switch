@@ -5,6 +5,11 @@ import SwiftUI
 /// For now the panel is a placeholder; later commits fill it in.
 @main
 struct ClaudeSwitchApp: App {
+    init() {
+        // Flags such as --doctor do their job and exit here, before any UI.
+        HeadlessCommands.runIfRequested()
+    }
+
     var body: some Scene {
         MenuBarExtra("Claude Switch", systemImage: "arrow.left.arrow.right") {
             VStack(spacing: 12) {
