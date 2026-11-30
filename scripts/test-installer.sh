@@ -139,6 +139,8 @@ app --install >/dev/null 2>&1
 check "a ~/.zshrc that is not UTF-8 makes --install fail" 1 "$?"
 check "and is left exactly as it was" same "$(same "$home/.zshrc" "$T/zshrc.latin1")"
 app --uninstall >/dev/null 2>&1
+check "uninstalling still removes the scripts then" no "$(exists "$root/bin")"
+check "and still leaves that file alone" same "$(same "$home/.zshrc" "$T/zshrc.latin1")"
 
 rm "$home/.zshrc"
 mkdir "$home/dotfiles"

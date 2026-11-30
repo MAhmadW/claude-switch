@@ -144,8 +144,9 @@ enum ShimInstaller {
         guard FileManager.default.fileExists(atPath: Paths.zshrc.path) else { return nil }
         let data = try Data(contentsOf: Paths.zshrc)
         guard let text = String(data: data, encoding: .utf8) else {
+            // Worded to fit both installing and uninstalling.
             throw Failure(message: "~/.zshrc is not plain UTF-8 text, so Claude Switch left it alone. "
-                + "Add this line to it yourself: export PATH=\"\(Paths.binForShell):$PATH\"")
+                + "The line it manages there is: export PATH=\"\(Paths.binForShell):$PATH\"")
         }
         return text
     }
@@ -170,10 +171,12 @@ enum ShimInstaller {
         try ensureZshrcBlock()
     }
 
-    /// Removes the PATH block and the scripts. Profiles and their logins stay.
+    /// Removes the scripts and the PATH block. Profiles and their logins stay.
     static func uninstall() throws {
-        try removeZshrcBlock()
+        // The scripts go first, so they are removed even when ~/.zshrc turns
+        // out to be unreadable and its block has to stay.
         try? FileManager.default.removeItem(at: Paths.bin)
+        try removeZshrcBlock()
     }
 
     // MARK: - Setup checks
