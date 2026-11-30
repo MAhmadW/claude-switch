@@ -1,26 +1,32 @@
-import AppKit
 import SwiftUI
 
 /// The app lives in the menu bar only: no Dock icon and no main window.
-/// For now the panel is a placeholder; later commits fill it in.
 @main
 struct ClaudeSwitchApp: App {
+    @State private var store: ProfileStore
+    @AppStorage("showProfileNameInMenuBar") private var showName = true
+
     init() {
-        // Flags such as --doctor do their job and exit here, before any UI.
+        // Flags such as --doctor do their job and exit here, before any UI
+        // and before the store starts watching anything.
         HeadlessCommands.runIfRequested()
+        _store = State(initialValue: ProfileStore())
     }
 
     var body: some Scene {
         MenuBarExtra {
-            VStack(spacing: 12) {
-                Text("Claude Switch")
-                    .font(.headline)
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-            }
-            .padding()
+            MenuContentView()
+                .environment(store)
         } label: {
-            Image(nsImage: MenuBarIcon.image)
-                .accessibilityLabel("Claude Switch")
+            // An image and a text side by side show both in the menu bar.
+            // A `Label` would show its icon only.
+            HStack {
+                Image(nsImage: MenuBarIcon.image)
+                if showName {
+                    Text(store.activeTitle)
+                }
+            }
+            .accessibilityLabel("Claude Switch, \(store.activeTitle)")
         }
         .menuBarExtraStyle(.window)
     }
