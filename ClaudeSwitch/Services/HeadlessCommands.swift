@@ -17,6 +17,9 @@ enum HeadlessCommands {
       --uninstall  remove the shim and the PATH entry; profiles are kept
       --purge      uninstall, then log out of every profile and delete it for good
       --help       show this text
+
+    For development:
+      --render-icon <file.png>   write an enlarged preview of the menu bar picture
     """
 
     /// Call first thing at launch. Returns at once when no flag was given.
@@ -64,6 +67,25 @@ enum HeadlessCommands {
                 return 1
             }
             print(purge ? "Uninstalled, and removed every profile." : "Uninstalled. Profiles were kept.")
+            return 0
+
+        case "--render-icon":
+            let arguments = CommandLine.arguments
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else {
+                print("usage: ClaudeSwitch --render-icon <file.png>")
+                return 2
+            }
+            guard let png = await MainActor.run(body: { MenuBarIcon.previewPNG(scale: 12) }) else {
+                print("error: could not draw the picture")
+                return 1
+            }
+            do {
+                try png.write(to: URL(fileURLWithPath: arguments[index + 1]))
+            } catch {
+                print("error: \(error.localizedDescription)")
+                return 1
+            }
+            print("wrote \(arguments[index + 1])")
             return 0
 
         case "--help", "-h":

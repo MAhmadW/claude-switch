@@ -11,13 +11,16 @@ struct ClaudeSwitchApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Claude Switch", systemImage: "arrow.left.arrow.right") {
+        MenuBarExtra {
             VStack(spacing: 12) {
                 Text("Claude Switch")
                     .font(.headline)
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
             .padding()
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
+                .accessibilityLabel("Claude Switch")
         }
         .menuBarExtraStyle(.window)
     }
