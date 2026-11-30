@@ -40,7 +40,11 @@ struct PillButtonStyle: ButtonStyle {
         private var pressed: Bool { configuration.isPressed }
 
         var body: some View {
-            let outline = RoundedRectangle(cornerRadius: shape == .capsule ? 100 : 8, style: .continuous)
+            // Fully rounded ends use plain circular corners: the continuous
+            // style draws small notches when the radius is half the height.
+            let outline = shape == .capsule
+                ? RoundedRectangle(cornerRadius: 100, style: .circular)
+                : RoundedRectangle(cornerRadius: 8, style: .continuous)
             configuration.label
                 .font(.callout.weight(.medium))
                 .padding(.horizontal, 12)
