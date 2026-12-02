@@ -35,10 +35,15 @@ pyenv and rbenv use the same technique.
 Needs Xcode 16 or newer.
 
 ```sh
-scripts/build.sh              # Debug build: build/Debug/ClaudeSwitch.app
-scripts/build.sh Release      # Release build
-bash scripts/test-shim.sh     # tests for the shim and the CLI
+scripts/build.sh                 # Debug build: build/Debug/ClaudeSwitch.app
+scripts/build.sh Release         # Release build
+bash scripts/test-shim.sh        # tests for the shim and the CLI
+bash scripts/test-installer.sh   # tests for install and uninstall; needs a build
 ```
 
 The app's version is the one line in `VERSION`.
+
+## Docs
+
+- [Guide](docs/guide.md): build, install, run, test, uninstall
 
