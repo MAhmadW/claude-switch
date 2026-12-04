@@ -4,8 +4,9 @@
 #   scripts/make-icon.sh                 write the .icns file
 #   scripts/make-icon.sh preview.png     also save the largest size as a PNG
 #
-# The .icns file is committed, so a normal build does not need this script.
-# Run it again after changing the drawing below.
+# The icon is the menu bar picture, in charcoal on a white plate. The .icns
+# file is committed, so a normal build does not need this script. Run it
+# again after changing the drawing below.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,6 +17,8 @@ mkdir "$iconset"
 
 cat > "$work/draw.swift" <<'SWIFT'
 import AppKit
+
+let charcoal = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.18, alpha: 1)
 
 /// Draws the icon at one pixel size. All coordinates are on a 1024-unit grid
 /// and scaled down, so every size is drawn fresh rather than shrunk.
@@ -31,44 +34,69 @@ func icon(pixels: Int) -> NSBitmapImageRep {
 
     // The plate. macOS app icons are a rounded square of 824 units centred on
     // the canvas, with a soft shadow underneath.
-    let plate = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824),
-                       cornerWidth: 185, cornerHeight: 185, transform: nil)
+    let plateRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+    let plate = CGPath(roundedRect: plateRect, cornerWidth: 185, cornerHeight: 185, transform: nil)
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -10), blur: 24,
                       color: NSColor.black.withAlphaComponent(0.3).cgColor)
     context.addPath(plate)
-    context.setFillColor(NSColor.black.cgColor)
+    context.setFillColor(NSColor.white.cgColor)
     context.fillPath()
     context.restoreGState()
 
-    // Teal at the top left to indigo at the bottom right.
-    context.saveGState()
-    context.addPath(plate)
-    context.clip()
-    let colors = [NSColor(srgbRed: 0.09, green: 0.72, blue: 0.65, alpha: 1).cgColor,
-                  NSColor(srgbRed: 0.26, green: 0.22, blue: 0.79, alpha: 1).cgColor] as CFArray
-    let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1])!
-    context.drawLinearGradient(gradient, start: CGPoint(x: 100, y: 924), end: CGPoint(x: 924, y: 100), options: [])
-    context.restoreGState()
+    // A faint edge, so the white plate does not vanish on a white window.
+    context.addPath(CGPath(roundedRect: plateRect.insetBy(dx: 3, dy: 3),
+                           cornerWidth: 182, cornerHeight: 182, transform: nil))
+    context.setStrokeColor(charcoal.withAlphaComponent(0.22).cgColor)
+    context.setLineWidth(6)
+    context.strokePath()
 
-    // Two arrows passing each other: the switch. The lower one is slightly
-    // fainter, like the account that is not active.
-    func arrow(from tail: CGPoint, to tip: CGPoint, opacity: CGFloat) {
-        let head: CGFloat = 120
-        let back: CGFloat = tip.x > tail.x ? -head : head
-        context.setStrokeColor(NSColor.white.withAlphaComponent(opacity).cgColor)
-        context.setLineWidth(76)
+    // The menu bar picture, in a square of side g in the middle of the plate.
+    // The proportions are those of ClaudeSwitch/Views/MenuBarIcon.swift:
+    // change the two together.
+    let g: CGFloat = 600
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: 512 - g / 2 + x * g, y: 512 - g / 2 + y * g)
+    }
+
+    // The asterisk: eight rays with round ends, alternately long and short,
+    // turned slightly. A disc is cut out of it at the bottom right to give
+    // the arrows a clear margin.
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    let center = point(0.42, 0.58)
+    context.setStrokeColor(charcoal.cgColor)
+    context.setLineWidth(0.14 * g)
+    context.setLineCap(.round)
+    for index in 0..<8 {
+        let angle = CGFloat(index) * (.pi / 4) + (.pi / 16)
+        let length = g * (index % 2 == 0 ? 0.35 : 0.29)
+        context.move(to: center)
+        context.addLine(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
+    }
+    context.strokePath()
+    context.setBlendMode(.clear)
+    context.fillEllipse(in: CGRect(origin: point(0.45, -0.05), size: CGSize(width: 0.60 * g, height: 0.60 * g)))
+    context.endTransparencyLayer()
+    context.setBlendMode(.normal)
+
+    // The switch arrows: the upper one points left, the lower one right. They
+    // are drawn by hand because Apple's symbols may not be used in app icons.
+    func arrow(y: CGFloat, from tail: CGFloat, to tip: CGFloat) {
+        let head: CGFloat = 0.095
+        let back = tip > tail ? -head : head
+        context.setStrokeColor(charcoal.cgColor)
+        context.setLineWidth(0.058 * g)
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        context.move(to: tail)
-        context.addLine(to: tip)
-        context.move(to: CGPoint(x: tip.x + back, y: tip.y + head))
-        context.addLine(to: tip)
-        context.addLine(to: CGPoint(x: tip.x + back, y: tip.y - head))
+        context.move(to: point(tail, y))
+        context.addLine(to: point(tip, y))
+        context.move(to: point(tip + back, y + head))
+        context.addLine(to: point(tip, y))
+        context.addLine(to: point(tip + back, y - head))
         context.strokePath()
     }
-    arrow(from: CGPoint(x: 290, y: 640), to: CGPoint(x: 734, y: 640), opacity: 1)
-    arrow(from: CGPoint(x: 734, y: 384), to: CGPoint(x: 290, y: 384), opacity: 0.78)
+    arrow(y: 0.345, from: 0.93, to: 0.58)
+    arrow(y: 0.125, from: 0.58, to: 0.93)
 
     graphics.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()

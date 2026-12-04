@@ -6,6 +6,9 @@ import AppKit
 /// It is drawn in code, so there is no image file to keep in sync, and it is a
 /// template image: macOS uses only its shape and paints it in whatever colour
 /// suits the menu bar, dark or light.
+///
+/// The app icon repeats this shape. It is drawn by scripts/make-icon.sh, so
+/// change the two together.
 enum MenuBarIcon {
     /// Menu bar pictures are 18 points tall.
     static let side: CGFloat = 18
