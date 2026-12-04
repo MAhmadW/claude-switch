@@ -53,7 +53,7 @@ jobs:
 
       # Signing is optional. With no certificate among the repository's
       # secrets, the three steps below do nothing and the build stays ad hoc
-      # signed. docs/releasing.md lists the secrets.
+      # signed. docs/plans/signing-and-notarization.md lists the secrets.
       - name: Look for signing credentials
         id: signing
         env:
