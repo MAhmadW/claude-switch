@@ -175,10 +175,25 @@ contains "logout runs in the profile's folder" \
 echo n | run claude-switch remove newprof >/dev/null 2>&1
 check "remove keeps the folder unless confirmed"   yes    "$(exists "$root/profiles/newprof")"
 run claude-switch use newprof >/dev/null 2>&1
+echo "a session" > "$root/profiles/newprof/session.jsonl"
 out=$(echo y | run claude-switch remove newprof 2>&1)
+trashed=$(ls -d "$HOME"/.Trash/claude-switch-newprof-* 2>/dev/null)
 contains "remove logs the profile out first"       "$out" "ARGS=auth logout"
-check    "remove deletes the folder"               no     "$(exists "$root/profiles/newprof")"
+check    "remove takes the folder out of profiles" no     "$(exists "$root/profiles/newprof")"
+check    "remove moves the folder to the Trash"    yes    "$(exists "$trashed")"
+check    "the folder's files survive in the Trash" "a session" "$(cat "$trashed/session.jsonl" 2>/dev/null)"
+contains "remove says where the folder went"       "$out" "Trash as claude-switch-newprof-"
 check    "removing the active profile makes default active" default "$(cat "$active")"
+
+# A Trash that cannot be used: nothing may be lost. Here it is a plain file.
+mkdir -p "$root/profiles/stuck" "$T/notrash"
+: > "$T/notrash/.Trash"
+run claude-switch use stuck >/dev/null 2>&1
+echo y | run HOME="$T/notrash" claude-switch remove stuck >/dev/null 2>&1
+check "remove fails when the Trash cannot be used"       1     "$?"
+check "the folder is kept when the Trash cannot be used" yes   "$(exists "$root/profiles/stuck")"
+check "the active profile is kept as well"               stuck "$(cat "$active")"
+run claude-switch use default >/dev/null 2>&1
 
 echo "# cli: doctor and usage"
 contains "doctor sees the shim first on PATH" "$(run claude-switch doctor 2>&1)" "claude resolves to the shim"

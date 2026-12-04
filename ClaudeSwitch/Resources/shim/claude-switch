@@ -17,7 +17,7 @@ usage: claude-switch <command>
   add <name>           create a profile and log in to it
   login <name>         log in to an existing profile
   logout <name>        log out of a profile
-  remove <name>        log out of a profile and delete its folder
+  remove <name>        log out of a profile and move its folder to the Trash
   doctor               check the installation
   help                 show this text
 
@@ -123,6 +123,19 @@ exec_claude_as() {
   exec claude "$@"
 }
 
+# Moves a profile's folder to the Trash and prints where it went. The new
+# name says what the folder is and carries the time, so two removals never
+# clash. Nothing is deleted: the sessions, settings and history inside can be
+# brought back until the Trash is emptied.
+trash_profile() {
+  trash=$HOME/.Trash
+  [ -d "$trash" ] || mkdir -p "$trash" 2>/dev/null || return 1
+  dest=$trash/claude-switch-$1-$(date +%Y%m%d-%H%M%S)
+  [ ! -e "$dest" ] || dest=$dest-$$
+  mv "$root/profiles/$1" "$dest" || return 1
+  printf '%s\n' "$dest"
+}
+
 # The first `claude` on PATH that is not the shim, as the shim would find it.
 # Call it inside $( ) only: it changes IFS and globbing.
 find_real() {
@@ -193,7 +206,7 @@ cmd_logout() {
 cmd_remove() {
   [ $# -eq 1 ] || die "usage: claude-switch remove <name>"
   require_profile "$1"
-  printf 'Log out of "%s" and delete %s? [y/N] ' "$1" "$root/profiles/$1"
+  printf 'Log out of "%s" and move %s to the Trash? [y/N] ' "$1" "$root/profiles/$1"
   read -r answer || answer=
   case $answer in
     y|Y|yes|YES) ;;
@@ -201,10 +214,11 @@ cmd_remove() {
   esac
   # Logging out first lets Claude Code delete its own Keychain entry.
   ( exec_claude_as "$1" auth logout ) ||
-    printf 'claude-switch: logout failed; deleting the folder anyway\n' >&2
-  rm -rf "${root:?}/profiles/${1:?}"
+    printf 'claude-switch: logout failed; removing the folder anyway\n' >&2
+  trashed=$(trash_profile "$1") ||
+    die "could not move $root/profiles/$1 to the Trash; the profile is kept (log in again to use it)"
   [ "$(active_name)" != "$1" ] || write_active default
-  printf 'removed profile "%s"\n' "$1"
+  printf 'removed profile "%s"; its folder is in the Trash as %s\n' "$1" "${trashed##*/}"
 }
 
 cmd_doctor() {

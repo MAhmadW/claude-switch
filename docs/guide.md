@@ -176,6 +176,16 @@ The **…** on each row offers:
 Default offers only the first and the fourth. The app never logs out of or
 removes your original login.
 
+### A profile's folder
+
+Each profile lives in `~/.claude-switch/profiles/<name>`. Don't rename or
+move that folder: Claude Code ties the login to the path, so the profile
+would show up logged out.
+
+A removed profile stays in the Trash until you empty it. To bring it back,
+move the folder to `~/.claude-switch/profiles/<name>` and log in again. Its
+sessions, settings and history come back with it.
+
 ### One terminal, one profile
 
 To use a profile in a single terminal without changing the active one:
@@ -222,12 +232,11 @@ Installing also gives you `claude-switch`:
 | `claude-switch add <name>` | Creates a profile and starts the login |
 | `claude-switch login <name>` | Logs in to an existing profile |
 | `claude-switch logout <name>` | Logs a profile out |
-| `claude-switch remove <name>` | Asks, logs the profile out, then deletes its folder |
+| `claude-switch remove <name>` | Asks, logs the profile out, then moves its folder to the Trash |
 | `claude-switch doctor` | Checks the installation |
 
-Two differences from the app. The email in `list` is what Claude Code last
-wrote down for that profile, not a live check. And `remove` deletes the folder
-for good, where the app moves it to the Trash.
+One difference from the app: the email in `list` is what Claude Code last
+wrote down for that profile, not a live check.
 
 ### The app's own flags
 
@@ -262,7 +271,7 @@ On the Setup screen:
 bash scripts/test-shim.sh
 ```
 
-Expected last line: `49 passed, 0 failed`.
+Expected last line: `55 passed, 0 failed`.
 
 The script sets up a throwaway folder with a stand-in `claude` that prints
 what it was given. It covers which profile wins in each situation, bad names
