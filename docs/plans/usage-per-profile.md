@@ -12,7 +12,7 @@ For every logged-in profile, show how much of each usage limit is used and
 when it resets: the current session window, the weekly limit, any weekly limit
 for a single model, and extra-usage credits.
 
-The ground rule from the [architecture](architecture.md) stays: Claude Switch
+The ground rule from the [architecture](../architecture.md) stays: Claude Switch
 never reads or holds a login.
 
 ## Where the numbers come from
