@@ -45,6 +45,52 @@ APP="/Volumes/Claude Switch/ClaudeSwitch.app" bash scripts/test-installer.sh
 Then do what a user would: drag the app to Applications, open it, and run
 Setup.
 
+## Release through GitHub
+
+Work lands on `develop`. The `production` branch holds released versions, and
+pushing to it is what publishes one.
+
+1. On `develop`, change `VERSION`, commit and push. Wait for CI to pass.
+2. Bring `production` up to date and push it:
+
+   ```sh
+   git switch production
+   git merge develop
+   git push origin production
+   git switch develop
+   ```
+
+   The first time, create the branch instead:
+
+   ```sh
+   git switch -c production develop
+   git push -u origin production
+   git switch develop
+   ```
+
+That push starts the Release workflow, `.github/workflows/release.yml`. It:
+
+1. Reads `VERSION`, and stops if that version was released before.
+2. Runs the shim tests.
+3. Runs `scripts/package-dmg.sh`, exactly as you would by hand.
+4. Runs the installer tests against the packed app.
+5. Creates the tag `v<version>` on the merged commit and publishes a release
+   with the disk image and its checksum attached.
+
+The release's description starts with the install steps in
+`.github/RELEASE_HEADER.md`, followed by GitHub's list of what changed.
+
+### Rehearse first
+
+On GitHub, open Actions › Release › Run workflow. Everything above happens
+except the last step. The disk image is kept with the run, under Artifacts,
+so you can download it and try it before releasing for real.
+
+### If it stops with "already released"
+
+`VERSION` still names a version that has a tag. Change it on `develop` and
+merge again.
+
 ## What an unsigned build means
 
 The app is signed ad hoc and is not notarized by Apple. That is free and needs
