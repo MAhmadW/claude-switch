@@ -48,5 +48,6 @@ The app's version is the one line in `VERSION`.
 - [Guide](docs/guide.md): build, install, run, test, uninstall
 - [How Claude Code accounts work](docs/claude-code-accounts.md): what a login is, and the ways to switch
 - [Architecture](docs/architecture.md): how Claude Switch is built, and why
+- [Releasing](docs/releasing.md): building the disk image
 - [Usage per profile](docs/plan-usage.md): a planned feature, on hold
 
