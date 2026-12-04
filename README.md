@@ -30,6 +30,12 @@ pyenv and rbenv use the same technique.
 - macOS 14 or newer
 - [Claude Code](https://code.claude.com) installed
 
+## Install
+
+With Claude Code or Codex, open this folder and ask it to install Claude
+Switch. [AGENTS.md](AGENTS.md) walks it through building the app or
+downloading a release. By hand, follow the [guide](docs/guide.md).
+
 ## Development
 
 Needs Xcode 16 or newer.
