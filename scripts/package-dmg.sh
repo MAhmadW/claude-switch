@@ -10,6 +10,14 @@
 #
 # The version comes from the VERSION file. The app is built for both Apple
 # silicon and Intel.
+#
+# Signing and notarization are off unless these are set in the environment:
+#   DEVELOPER_ID       a signing identity, for example
+#                      "Developer ID Application: Your Name (ABCDE12345)"
+#   NOTARY_KEY_PATH    an App Store Connect API key file (.p8); needs the two
+#   NOTARY_KEY_ID      below as well, and DEVELOPER_ID
+#   NOTARY_ISSUER_ID
+# Without them the app keeps the ad hoc signature the build gives it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,6 +43,25 @@ codesign --verify --deep --strict "$app" || fail "the app's signature does not v
 "$binary" --help >/dev/null || fail "the app does not run"
 echo "universal, version $version, signature valid, runs"
 
+if [ -n "${NOTARY_KEY_PATH:-}" ]; then
+  [ -n "${DEVELOPER_ID:-}" ] || fail "notarization needs a Developer ID signature: set DEVELOPER_ID as well"
+  [ -n "${NOTARY_KEY_ID:-}" ] || fail "NOTARY_KEY_PATH is set but NOTARY_KEY_ID is not"
+  [ -n "${NOTARY_ISSUER_ID:-}" ] || fail "NOTARY_KEY_PATH is set but NOTARY_ISSUER_ID is not"
+  [ -r "$NOTARY_KEY_PATH" ] || fail "cannot read the key file at $NOTARY_KEY_PATH"
+fi
+
+if [ -n "${DEVELOPER_ID:-}" ]; then
+  step "Signing the app as: $DEVELOPER_ID"
+  # The hardened runtime and a secure timestamp are both required by Apple's
+  # notary service.
+  codesign --force --options runtime --timestamp \
+    --entitlements ClaudeSwitch/App/ClaudeSwitch.entitlements \
+    --sign "$DEVELOPER_ID" "$app" || fail "could not sign the app"
+  codesign --verify --deep --strict "$app" || fail "the signed app does not verify"
+else
+  echo "not signing: DEVELOPER_ID is not set, so the app keeps its ad hoc signature"
+fi
+
 step "Packing the disk image"
 staging=$(mktemp -d "${TMPDIR:-/tmp}/claude-switch-dmg.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
@@ -52,6 +79,26 @@ until hdiutil create -volname "Claude Switch" -srcfolder "$staging" -fs HFS+ -fo
   sleep 5
 done
 
+if [ -n "${DEVELOPER_ID:-}" ]; then
+  step "Signing the disk image"
+  codesign --force --timestamp --sign "$DEVELOPER_ID" "$dmg" || fail "could not sign the disk image"
+fi
+
+if [ -n "${NOTARY_KEY_PATH:-}" ]; then
+  step "Sending the disk image to Apple for notarization"
+  result=$(xcrun notarytool submit "$dmg" --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" \
+    --issuer "$NOTARY_ISSUER_ID" --wait 2>&1) || { printf '%s\n' "$result" >&2; fail "notarization did not complete"; }
+  printf '%s\n' "$result"
+  case $result in
+    *"status: Accepted"*) ;;
+    *) fail "Apple did not accept the disk image" ;;
+  esac
+  # Stapling attaches Apple's approval to the file, so it can be checked
+  # without a network connection.
+  xcrun stapler staple "$dmg" || fail "could not staple the notarization ticket"
+fi
+
+# Last, because signing and stapling both change the file.
 step "Writing the checksum"
 ( cd build && shasum -a 256 "ClaudeSwitch-$version.dmg" > "ClaudeSwitch-$version.dmg.sha256" )
 cat "$dmg.sha256"

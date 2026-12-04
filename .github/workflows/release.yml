@@ -51,6 +51,60 @@ jobs:
             exit 1
           fi
 
+      # Signing is optional. With no certificate among the repository's
+      # secrets, the three steps below do nothing and the build stays ad hoc
+      # signed. docs/releasing.md lists the secrets.
+      - name: Look for signing credentials
+        id: signing
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+        run: |
+          if [ -n "$CERTIFICATE" ]; then
+            echo "sign=true" >> "$GITHUB_OUTPUT"
+            echo "A signing certificate is configured: this build will be signed."
+          else
+            echo "sign=false" >> "$GITHUB_OUTPUT"
+            echo "No signing certificate is configured: this build stays ad hoc signed."
+          fi
+          if [ -n "$CERTIFICATE" ] && [ -n "$NOTARY_KEY" ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up signing
+        if: steps.signing.outputs.sign == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          # The certificate goes into a keychain made for this run only.
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          keychain_password=$(uuidgen)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Developer ID Application/ { print $2; exit }')
+          if [ -z "$identity" ]; then
+            echo "::error::The certificate holds no \"Developer ID Application\" identity."
+            exit 1
+          fi
+          echo "DEVELOPER_ID=$identity" >> "$GITHUB_ENV"
+
+      - name: Set up notarization
+        if: steps.signing.outputs.notarize == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+        run: |
+          printf '%s' "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary-key.p8"
+          echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary-key.p8" >> "$GITHUB_ENV"
+
       - name: Show the toolchain
         run: |
           sw_vers
@@ -60,7 +114,16 @@ jobs:
         run: bash scripts/test-shim.sh
 
       - name: Build and pack the disk image
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: scripts/package-dmg.sh "$GITHUB_RUN_NUMBER"
+
+      - name: Remove the signing credentials
+        if: always() && steps.signing.outputs.sign == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary-key.p8"
 
       - name: Test install and uninstall with the packed app
         run: APP=build/Release/ClaudeSwitch.app bash scripts/test-installer.sh
