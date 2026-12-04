@@ -1,0 +1,54 @@
+name: CI
+
+# Builds the app and runs both test suites on every push to develop, and on
+# every pull request into develop or production.
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, production]
+
+# A newer push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    # Named exactly, not macos-latest, so that a new runner image cannot
+    # change the outcome without a change to this file.
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show the toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Check that the shell scripts parse
+        run: |
+          for script in ClaudeSwitch/Resources/shim/claude ClaudeSwitch/Resources/shim/claude-switch; do
+            /bin/sh -n "$script"
+            /bin/dash -n "$script"
+          done
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
+
+      - name: Test the shim and the CLI
+        run: bash scripts/test-shim.sh
+
+      - name: Build
+        run: scripts/build.sh Debug
+
+      - name: Test install and uninstall
+        run: bash scripts/test-installer.sh
+
+      - name: Build a universal Release
+        run: ARCHS="arm64 x86_64" scripts/build.sh Release
