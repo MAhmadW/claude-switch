@@ -59,14 +59,15 @@ func icon(pixels: Int) -> NSBitmapImageRep {
         CGPoint(x: 512 - g / 2 + x * g, y: 512 - g / 2 + y * g)
     }
 
-    // The asterisk: eight rays with round ends, alternately long and short,
-    // turned slightly. A disc is cut out of it at the bottom right to give
-    // the arrows a clear margin.
     context.beginTransparencyLayer(auxiliaryInfo: nil)
-    let center = point(0.42, 0.58)
     context.setStrokeColor(charcoal.cgColor)
-    context.setLineWidth(0.14 * g)
     context.setLineCap(.round)
+    context.setLineJoin(.round)
+
+    // The asterisk: eight rays with round ends, alternately long and short,
+    // turned slightly.
+    let center = point(0.42, 0.58)
+    context.setLineWidth(0.14 * g)
     for index in 0..<8 {
         let angle = CGFloat(index) * (.pi / 4) + (.pi / 16)
         let length = g * (index % 2 == 0 ? 0.35 : 0.29)
@@ -74,29 +75,36 @@ func icon(pixels: Int) -> NSBitmapImageRep {
         context.addLine(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
     }
     context.strokePath()
-    context.setBlendMode(.clear)
-    context.fillEllipse(in: CGRect(origin: point(0.45, -0.05), size: CGSize(width: 0.60 * g, height: 0.60 * g)))
-    context.endTransparencyLayer()
-    context.setBlendMode(.normal)
 
-    // The switch arrows: the upper one points left, the lower one right. They
-    // are drawn by hand because Apple's symbols may not be used in app icons.
-    func arrow(y: CGFloat, from tail: CGFloat, to tip: CGFloat) {
-        let head: CGFloat = 0.095
-        let back = tip > tail ? -head : head
-        context.setStrokeColor(charcoal.cgColor)
-        context.setLineWidth(0.058 * g)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.move(to: point(tail, y))
-        context.addLine(to: point(tip, y))
-        context.move(to: point(tip + back, y + head))
-        context.addLine(to: point(tip, y))
-        context.addLine(to: point(tip + back, y - head))
-        context.strokePath()
+    // The switch arrows lie over the asterisk's lower right: the upper one
+    // points left, the lower one right. The upper arrowhead covers the end of
+    // the ray it crosses, so no stray piece is left over. They are drawn by
+    // hand because Apple's symbols may not be used in app icons.
+    func arrows() {
+        let head: CGFloat = 0.09
+        for (y, tail, tip) in [(0.40, 0.90, 0.575), (0.18, 0.61, 0.935)] as [(CGFloat, CGFloat, CGFloat)] {
+            let back = tip > tail ? -head : head
+            context.move(to: point(tail, y))
+            context.addLine(to: point(tip, y))
+            context.move(to: point(tip + back, y + head))
+            context.addLine(to: point(tip, y))
+            context.addLine(to: point(tip + back, y - head))
+        }
     }
-    arrow(y: 0.345, from: 0.93, to: 0.58)
-    arrow(y: 0.125, from: 0.58, to: 0.93)
+
+    // A thin outline keeps the arrows apart from the rays: erase a slightly
+    // fatter copy of the arrows from the layer, then draw the arrows.
+    let width = 0.064 * g
+    let outline = 0.034 * g
+    context.setBlendMode(.clear)
+    context.setLineWidth(width + 2 * outline)
+    arrows()
+    context.strokePath()
+    context.setBlendMode(.normal)
+    context.setLineWidth(width)
+    arrows()
+    context.strokePath()
+    context.endTransparencyLayer()
 
     graphics.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()

@@ -1,7 +1,7 @@
 import AppKit
 
-/// The picture in the menu bar: a Claude-style asterisk with a small pair of
-/// switch arrows at the bottom right.
+/// The picture in the menu bar: a Claude-style asterisk with a pair of switch
+/// arrows laid over its lower right.
 ///
 /// It is drawn in code, so there is no image file to keep in sync, and it is a
 /// template image: macOS uses only its shape and paints it in whatever colour
@@ -23,39 +23,51 @@ enum MenuBarIcon {
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             let s = rect.width
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+
+            context.setStrokeColor(NSColor.black.cgColor)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
 
             // The asterisk: eight rays with round ends, alternately long and
-            // short, turned slightly and moved up and left to leave the
-            // bottom right corner for the arrows.
-            let center = CGPoint(x: s * 0.42, y: s * 0.58)
-            let rays = NSBezierPath()
-            rays.lineWidth = s * 0.14
-            rays.lineCapStyle = .round
+            // short, turned slightly.
+            let center = point(0.42, 0.58)
+            context.setLineWidth(s * 0.14)
             for index in 0..<8 {
                 let angle = CGFloat(index) * (.pi / 4) + (.pi / 16)
                 let length = s * (index.isMultiple(of: 2) ? 0.35 : 0.29)
-                rays.move(to: center)
-                rays.line(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
+                context.move(to: center)
+                context.addLine(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
             }
-            NSColor.black.setStroke()
-            rays.stroke()
+            context.strokePath()
 
-            // The badge: first erase a disc from the rays so the arrows get a
-            // clear margin, then draw the arrows inside it.
-            let badge = NSRect(x: s * 0.50, y: 0, width: s * 0.50, height: s * 0.50)
-            context.saveGState()
+            // The switch arrows lie over the asterisk's lower right: the upper
+            // one points left, the lower one right. The upper arrowhead covers
+            // the end of the ray it crosses, so no stray piece is left over.
+            func arrows() {
+                let head: CGFloat = 0.09
+                for (y, tail, tip) in [(0.40, 0.90, 0.575), (0.18, 0.61, 0.935)] as [(CGFloat, CGFloat, CGFloat)] {
+                    let back = tip > tail ? -head : head
+                    context.move(to: point(tail, y))
+                    context.addLine(to: point(tip, y))
+                    context.move(to: point(tip + back, y + head))
+                    context.addLine(to: point(tip, y))
+                    context.addLine(to: point(tip + back, y - head))
+                }
+            }
+
+            // A thin clear outline keeps the arrows apart from the rays: erase
+            // a slightly fatter copy of the arrows, then draw the arrows.
+            let width = s * 0.064
+            let outline = s * 0.034
             context.setBlendMode(.clear)
-            context.fillEllipse(in: badge.insetBy(dx: -s * 0.05, dy: -s * 0.05))
-            context.restoreGState()
-
-            let weight = NSImage.SymbolConfiguration(pointSize: s * 0.46, weight: .black)
-            if let arrows = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)?
-                .withSymbolConfiguration(weight) {
-                let scale = min(badge.width / arrows.size.width, badge.height / arrows.size.height)
-                let size = NSSize(width: arrows.size.width * scale, height: arrows.size.height * scale)
-                let origin = NSPoint(x: badge.midX - size.width / 2, y: badge.midY - size.height / 2)
-                arrows.draw(in: NSRect(origin: origin, size: size), from: .zero, operation: .sourceOver, fraction: 1)
-            }
+            context.setLineWidth(width + 2 * outline)
+            arrows()
+            context.strokePath()
+            context.setBlendMode(.normal)
+            context.setLineWidth(width)
+            arrows()
+            context.strokePath()
             return true
         }
         image.isTemplate = true
